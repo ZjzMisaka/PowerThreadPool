@@ -59,9 +59,11 @@ namespace PowerThreadPool
 
         private static void ThrowInnerIfNeeded(Task task)
         {
-            if (task.Exception?.InnerException != null)
+            Exception exception = TaskExceptionHelper.GetException(task);
+
+            if (exception != null)
             {
-                throw task.Exception.InnerException;
+                throw exception;
             }
         }
 
@@ -73,7 +75,13 @@ namespace PowerThreadPool
                 // and successfully completes without failure or being stopped, this branch will be entered.
                 // Requires direct setting of AllowEventsAndCallback and ExecuteResult.
                 workDone.AllowEventsAndCallback = true;
-                workDone.SetExecuteResult(task.Result, task.Exception, WorkStatus.Succeeded);
+
+                // Faults and cancellation are rethrown so that Worker.ExecuteMain's failure
+                // path reports them as WorkStatus.Failed. This also avoids reading task.Result,
+                // which throws AggregateException for a canceled or faulted task.
+                ThrowInnerIfNeeded(task);
+
+                workDone.SetExecuteResult(task.Result, null, WorkStatus.Succeeded);
             }
 
             RegisterCompletion(task, prevCtx, id, true);
@@ -87,7 +95,13 @@ namespace PowerThreadPool
                 // and successfully completes without failure or being stopped, this branch will be entered.
                 // Requires direct setting of AllowEventsAndCallback and ExecuteResult.
                 workDone.AllowEventsAndCallback = true;
-                workDone.SetExecuteResult(null, task.Exception, WorkStatus.Succeeded);
+
+                // Same as RegisterCompletionWithResult: a task that is already canceled
+                // when the completion is registered must not be reported as a success.
+                // (A successful task has no exception, so this only affects faults/cancellation.)
+                ThrowInnerIfNeeded(task);
+
+                workDone.SetExecuteResult(null, null, WorkStatus.Succeeded);
             }
 
 #if (NET45_OR_GREATER || NET5_0_OR_GREATER)
