@@ -79,11 +79,26 @@ namespace PowerThreadPool.Works
         internal volatile bool _resultRequested;
         internal volatile object _lastResult;
         internal bool NeedsExecuteResult { get; set; }
-        internal ManualResetEventSlim WaitSignal { get; set; }
+        internal ManualResetEventSlim _waitSignal;
+        internal ManualResetEventSlim WaitSignal
+        {
+            get => _waitSignal;
+            set => _waitSignal = value;
+        }
         internal bool ShouldStop { get; set; }
         internal InterlockedFlag<CanCancel> _canCancel = CanCancel.Allowed;
-        internal ManualResetEvent PauseSignal { get; set; }
-        internal AsyncManualResetEvent PauseAsyncSignal { get; set; }
+        internal ManualResetEvent _pauseSignal;
+        internal ManualResetEvent PauseSignal
+        {
+            get => _pauseSignal;
+            set => _pauseSignal = value;
+        }
+        internal AsyncManualResetEvent _pauseAsyncSignal;
+        internal AsyncManualResetEvent PauseAsyncSignal
+        {
+            get => _pauseAsyncSignal;
+            set => _pauseAsyncSignal = value;
+        }
         internal DeferredActionTimer TimeoutTimer { get; set; }
         /// <summary>
         /// Queue datetime (UTC).
@@ -114,6 +129,8 @@ namespace PowerThreadPool.Works
         internal abstract bool ShouldRequeue(ExecuteResultBase executeResult);
         internal abstract void SetTaskCompletionSource(WorkStatus status, ExecuteResultBase executeResult);
         internal abstract bool TryFinalizeUnscheduledAsyncWork(WorkStatus status, ExecuteResultBase executeResult);
+        internal abstract void PauseTimer();
+        internal abstract void ResumeTimer();
         public abstract void Dispose();
         internal abstract string Group { get; set; }
         internal abstract ThreadPriority ThreadPriority { get; }
@@ -129,7 +146,6 @@ namespace PowerThreadPool.Works
         internal abstract WorkPlacementPolicy WorkPlacementPolicy { get; }
         internal abstract ConcurrentSet<WorkID> Dependencies { get; }
         internal abstract bool AllowEventsAndCallback { get; set; }
-
         internal abstract bool IsFirstAsyncWork { get; }
     }
 }
