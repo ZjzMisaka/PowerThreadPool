@@ -201,9 +201,10 @@ namespace PowerThreadPool.Helpers.Asynchronous
                     Spinner.Start(() =>
                         (originalTask = _originalTask) != null, true);
                 }
-                if (originalTask.IsFaulted)
+                Exception exception = TaskExceptionHelper.GetException(originalTask);
+                if (exception != null)
                 {
-                    throw originalTask.Exception.InnerException;
+                    throw exception;
                 }
                 if (originalTask.IsCompleted &&
                 Interlocked.Exchange(ref _done, 1) == 0)
