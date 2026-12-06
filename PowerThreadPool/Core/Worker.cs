@@ -1251,10 +1251,11 @@ namespace PowerThreadPool
             while (WorkCancelNotAllowed(waitingWork));
             if (EnforceDequeOwnership && waitingWork == null)
             {
-                while (!_workInbox.TryDequeue(out waitingWork))
+                do
                 {
-                    break;
+                    _workInbox.TryDequeue(out waitingWork);
                 }
+                while (WorkCancelNotAllowed(waitingWork));
             }
             return waitingWork;
         }
