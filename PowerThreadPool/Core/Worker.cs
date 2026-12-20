@@ -656,32 +656,9 @@ namespace PowerThreadPool
                 {
                     Interlocked.Decrement(ref _waitingWorkCount);
                     work = null;
-
-                    AssignWork(null);
-                    return;
                 }
 
-                if (_powerPool.AliveWorkerCount - _powerPool.LongRunningWorkerCount > _powerPool.PowerPoolOption.MaxThreads)
-                {
-                    if (WorkerCountOutOfRange(work))
-                    {
-                        if (work != null)
-                        {
-                            Interlocked.Decrement(ref _waitingWorkCount);
-                        }
-                        return;
-                    }
-                }
-
-                if (_killTimer != null)
-                {
-                    _killTimer.Cancel();
-                }
-
-                SetWorkToRun(work);
-                Interlocked.Decrement(ref _waitingWorkCount);
-
-                _runSignal.Set();
+                AssignWork(work);
             }
             else
             {
