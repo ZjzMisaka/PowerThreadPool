@@ -746,57 +746,19 @@ namespace PowerThreadPool
 
         private bool TryPrepareNextWork()
         {
-            WorkBase work = null;
-
-            // In most cases, the loop will not iterate more than once.
-            while (true)
-            {
-                if (_powerPool.AliveWorkerCount - _powerPool.LongRunningWorkerCount > _powerPool.PowerPoolOption.MaxThreads)
-                {
-                    if (WorkerCountOutOfRange(null))
-                    {
-                        return false;
-                    }
-                }
-
-                work = Get();
-                if (work != null)
-                {
-                    Interlocked.Decrement(ref _waitingWorkCount);
-                }
-
-                if (work == null && _powerPool.AliveWorkerCount <= _powerPool.PowerPoolOption.MaxThreads)
-                {
-                    List<WorkBase> stolenWorkList = StealWorksFromOtherWorker();
-                    SetStolenWorkList(ref work, stolenWorkList, false);
-                }
-
-                if (work == null)
-                {
-                    if (TurnToIdle(ref work))
-                    {
-                        return false;
-                    }
-                }
-
-                if (work == null)
-                {
-                    continue;
-                }
-
-                if (_killTimer != null)
-                {
-                    _killTimer.Cancel();
-                }
-
-                SetWorkToRun(work);
-
-                return true;
-            }
+            return PrepareNextWork(null, false);
         }
 
         private void AssignWork(WorkBase work)
         {
+            PrepareNextWork(work, true);
+        }
+
+        private bool PrepareNextWork(WorkBase work, bool signalRun)
+        {
+            // AssignWork hands over work that is already counted and wakes a waiting worker.
+            // The hot path acquires its own work on the worker thread and runs it immediately.
+
             // In most cases, the loop will not iterate more than once.
             while (true)
             {
@@ -808,7 +770,7 @@ namespace PowerThreadPool
                         {
                             Interlocked.Decrement(ref _waitingWorkCount);
                         }
-                        return;
+                        return false;
                     }
                 }
 
@@ -831,7 +793,7 @@ namespace PowerThreadPool
                 {
                     if (TurnToIdle(ref work))
                     {
-                        return;
+                        return false;
                     }
                 }
 
@@ -847,8 +809,12 @@ namespace PowerThreadPool
 
                 SetWorkToRun(work);
 
-                _runSignal.Set();
-                break;
+                if (signalRun)
+                {
+                    _runSignal.Set();
+                }
+
+                return true;
             }
         }
 
