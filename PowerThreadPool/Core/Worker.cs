@@ -96,15 +96,27 @@ namespace PowerThreadPool
                             return;
                         }
 
-                        ExecuteWork();
-
-                        if (Work.LongRunning)
+                        while (true)
                         {
-                            Interlocked.Decrement(ref _powerPool._longRunningWorkerCount);
-                            LongRunning = false;
+                            ExecuteWork();
+
+                            if (Work.LongRunning)
+                            {
+                                Interlocked.Decrement(ref _powerPool._longRunningWorkerCount);
+                                LongRunning = false;
+                            }
+
+                            if (_killFlag)
+                            {
+                                return;
+                            }
+
+                            if (!TryPrepareNextWork())
+                            {
+                                break;
+                            }
                         }
 
-                        AssignWork(null);
                         // May be disposed at WorkerCountOutOfRange().
                         if (_canDispose == Constants.CanDispose.NotAllowed)
                         {
@@ -644,9 +656,32 @@ namespace PowerThreadPool
                 {
                     Interlocked.Decrement(ref _waitingWorkCount);
                     work = null;
+
+                    AssignWork(null);
+                    return;
                 }
 
-                AssignWork(work);
+                if (_powerPool.AliveWorkerCount - _powerPool.LongRunningWorkerCount > _powerPool.PowerPoolOption.MaxThreads)
+                {
+                    if (WorkerCountOutOfRange(work))
+                    {
+                        if (work != null)
+                        {
+                            Interlocked.Decrement(ref _waitingWorkCount);
+                        }
+                        return;
+                    }
+                }
+
+                if (_killTimer != null)
+                {
+                    _killTimer.Cancel();
+                }
+
+                SetWorkToRun(work);
+                Interlocked.Decrement(ref _waitingWorkCount);
+
+                _runSignal.Set();
             }
             else
             {
@@ -730,6 +765,57 @@ namespace PowerThreadPool
                 return true;
             }
             return false;
+        }
+
+        private bool TryPrepareNextWork()
+        {
+            WorkBase work = null;
+
+            // In most cases, the loop will not iterate more than once.
+            while (true)
+            {
+                if (_powerPool.AliveWorkerCount - _powerPool.LongRunningWorkerCount > _powerPool.PowerPoolOption.MaxThreads)
+                {
+                    if (WorkerCountOutOfRange(null))
+                    {
+                        return false;
+                    }
+                }
+
+                work = Get();
+                if (work != null)
+                {
+                    Interlocked.Decrement(ref _waitingWorkCount);
+                }
+
+                if (work == null && _powerPool.AliveWorkerCount <= _powerPool.PowerPoolOption.MaxThreads)
+                {
+                    List<WorkBase> stolenWorkList = StealWorksFromOtherWorker();
+                    SetStolenWorkList(ref work, stolenWorkList, false);
+                }
+
+                if (work == null)
+                {
+                    if (TurnToIdle(ref work))
+                    {
+                        return false;
+                    }
+                }
+
+                if (work == null)
+                {
+                    continue;
+                }
+
+                if (_killTimer != null)
+                {
+                    _killTimer.Cancel();
+                }
+
+                SetWorkToRun(work);
+
+                return true;
+            }
         }
 
         private void AssignWork(WorkBase work)
