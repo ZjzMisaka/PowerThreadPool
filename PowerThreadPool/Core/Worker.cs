@@ -96,15 +96,27 @@ namespace PowerThreadPool
                             return;
                         }
 
-                        ExecuteWork();
-
-                        if (Work.LongRunning)
+                        while (true)
                         {
-                            Interlocked.Decrement(ref _powerPool._longRunningWorkerCount);
-                            LongRunning = false;
+                            ExecuteWork();
+
+                            if (Work.LongRunning)
+                            {
+                                Interlocked.Decrement(ref _powerPool._longRunningWorkerCount);
+                                LongRunning = false;
+                            }
+
+                            if (_killFlag)
+                            {
+                                return;
+                            }
+
+                            if (!TryPrepareNextWork())
+                            {
+                                break;
+                            }
                         }
 
-                        AssignWork(null);
                         // May be disposed at WorkerCountOutOfRange().
                         if (_canDispose == Constants.CanDispose.NotAllowed)
                         {
@@ -732,8 +744,21 @@ namespace PowerThreadPool
             return false;
         }
 
+        private bool TryPrepareNextWork()
+        {
+            return PrepareNextWork(null, false);
+        }
+
         private void AssignWork(WorkBase work)
         {
+            PrepareNextWork(work, true);
+        }
+
+        private bool PrepareNextWork(WorkBase work, bool signalRun)
+        {
+            // AssignWork hands over work that is already counted and wakes a waiting worker.
+            // The hot path acquires its own work on the worker thread and runs it immediately.
+
             // In most cases, the loop will not iterate more than once.
             while (true)
             {
@@ -745,7 +770,7 @@ namespace PowerThreadPool
                         {
                             Interlocked.Decrement(ref _waitingWorkCount);
                         }
-                        return;
+                        return false;
                     }
                 }
 
@@ -768,7 +793,7 @@ namespace PowerThreadPool
                 {
                     if (TurnToIdle(ref work))
                     {
-                        return;
+                        return false;
                     }
                 }
 
@@ -784,8 +809,12 @@ namespace PowerThreadPool
 
                 SetWorkToRun(work);
 
-                _runSignal.Set();
-                break;
+                if (signalRun)
+                {
+                    _runSignal.Set();
+                }
+
+                return true;
             }
         }
 
